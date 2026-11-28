@@ -149,12 +149,17 @@ h1, h2, h3 {
 /* Make the HTML hidden attribute win over component display rules (e.g. .btn { display: inline-flex }) */
 [hidden] { display: none !important; }
 
+/* Text for screen readers only. user-select: none keeps it out of copy and paste, so copying
+   "Sep 1963 – Nov 1963" gives exactly what's on screen, not "Sep 1963 – to Nov 1963".
+   Screen readers still read it. */
 .visually-hidden {
   position: absolute !important;
   width: 1px; height: 1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* ---------- Page transitions ---------- */
@@ -837,6 +842,9 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 .not-found-path code { color: var(--amber-text); word-break: break-all; }
 .not-found-body { display: flex; flex-wrap: wrap; align-items: center; gap: clamp(1.5rem, 5vw, 4rem); }
 .not-found-body .hero-actions { margin-top: 0; }
+/* The wrapper hides the separate pieces from screen readers (which hear the whole thing as "404")
+   without changing the layout: display: contents lets the 4s and the logo stay flex items of .not-found-code. */
+.not-found-digits { display: contents; }
 .not-found-code {
   display: flex;
   align-items: baseline; /* the logo sits on the same line as the 4s instead of floating above them */
