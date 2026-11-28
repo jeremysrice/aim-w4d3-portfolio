@@ -19,7 +19,7 @@ An unofficial fan site for The Rolling Stones, built with plain HTML, CSS and Ja
 - **Dark/light theme toggle:** dark is the default. Light mode is high-contrast gray, blue and the tongue-logo red. The choice is saved in `localStorage`, stays the same across pages and syncs between open tabs.
 - **Page transitions:** uses the browser's built-in cross-page View Transitions where supported, with a JavaScript fade fallback elsewhere.
 - **Breadcrumbs, back-to-top button and footer links:** the footer links are generated automatically from the header nav.
-- **Accessibility:** audited against WCAG 2.2 AA with axe-core (no failures in either theme). Includes a skip link, contrast-checked colours, keyboard-operable tabs, games and gallery, focus that follows the games, visible focus styles, 24px minimum tap targets, an untimed trivia mode, ARIA labels and support for `prefers-reduced-motion`.
+- **Accessibility:** audited against WCAG 2.2 AA with axe-core (no failures in either theme). Includes a skip link, contrast-checked colours, keyboard-operable tabs, games and gallery, focus that follows the games, visible focus styles, 24px minimum tap targets, an untimed trivia mode, ARIA labels and support for `prefers-reduced-motion`. Screen readers such as Windows Narrator get words instead of symbols (separators, date ranges and ↗ arrows are hidden from them and replaced with ", ", "to" and "opens in a new tab"), named album and memory cards, game counters read as "Question 3 of 10", and game answers that say which choice was right.
 
 ## Project structure
 

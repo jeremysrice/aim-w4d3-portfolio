@@ -457,8 +457,12 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 .breadcrumb { margin-bottom: 1.25rem; font-size: 0.9rem; }
 .breadcrumb ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; }
 .breadcrumb li { display: flex; align-items: center; color: var(--text-muted); }
+/* Decorative symbols added with CSS (this ›, the footer dots, the gallery quote mark, and the
+   column names on phone-width tour cards) also get content: "x" / "", which is empty alt text,
+   so screen readers skip them. Browsers without support ignore that line and use the one above it. */
 .breadcrumb li + li::before {
   content: "›";
+  content: "›" / "";
   color: var(--amber);
   margin: 0 0.6rem;
   font-size: 1.1em;
@@ -763,8 +767,10 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
   .tour-table td:first-child { color: var(--amber-text); font-size: 0.85rem; font-weight: 600; margin-bottom: 0.15rem; }
   .tour-table td strong { font-size: 1.05rem; }
   .tour-table td[data-label] { margin-top: 0.6rem; }
+  /* Screen readers already announce the column name from the table header, so this copy is skipped. */
   .tour-table td[data-label]::before {
     content: attr(data-label);
+    content: attr(data-label) / "";
     display: block;
     font-size: 0.75rem;
     font-weight: 700;
@@ -900,6 +906,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 .footer-nav li { display: flex; align-items: center; }
 .footer-nav li + li::before {
   content: "·";
+  content: "·" / "";
   color: var(--coal-500);
   margin: 0 0.75rem;
 }
@@ -1039,7 +1046,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
   overflow-wrap: anywhere;
   overflow: auto;
 }
-.gallery-text::before { content: "\201C"; display: block; font-size: 2.5rem; line-height: 0.6; color: var(--amber); }
+.gallery-text::before { content: "\201C"; content: "\201C" / ""; display: block; font-size: 2.5rem; line-height: 0.6; color: var(--amber); }
 
 /* ---------- Float on hover ----------
    Interactive elements lift slightly, with a soft shadow, when the pointer passes over them,

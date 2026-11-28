@@ -52,6 +52,13 @@
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+  // After a game answer, right and wrong are shown by colour. This puts the same
+  // information into each choice's spoken name, e.g. "Wild Horses (your answer, correct)".
+  function markAnswer(btn, isRight, isChosen) {
+    const note = isChosen ? (isRight ? "your answer, correct" : "your answer, wrong") : isRight ? "correct answer" : "";
+    if (note) btn.setAttribute("aria-label", `${btn.textContent} (${note})`);
+  }
+
   /* ----- Network errors -----
      fetch() only rejects when the request never completes (offline, DNS failure, blocked, aborted).
      An HTTP error such as 404 or 503 still "succeeds", so callers check res.ok and throw an
@@ -103,6 +110,13 @@
   // A small spinning ring (CSS in "Loading spinner"). Hidden from screen readers:
   // the text next to it ("Loading…", "Checking…") is what gets announced.
   const SPINNER = '<span class="spinner" aria-hidden="true"></span>';
+
+  // Symbols that look right on screen but read badly aloud (Narrator says "middle dot",
+  // "en dash", "north east arrow"). Each shows the symbol and gives screen readers words instead.
+  const SEP = '<span class="sep" aria-hidden="true"> · </span><span class="visually-hidden">, </span>';
+  const RANGE = '<span aria-hidden="true"> – </span><span class="visually-hidden"> to </span>';
+  const NEW_TAB = '<span aria-hidden="true"> ↗</span><span class="visually-hidden"> (opens in a new tab)</span>';
+  const OF = '<span aria-hidden="true">/</span><span class="visually-hidden"> of </span>';
 
   // type: "error", "success", or "loading" (shows a spinner before the message).
   function setStatus(el, msg, type) {
@@ -306,8 +320,8 @@
         return;
       }
       els.lb.innerHTML = scores.map((s) => `
-        <li><span>${escapeHTML(s.name)}<span class="date">${escapeHTML(s.correct)}/${QUIZ_LEN} correct${s.relaxed ? " · relaxed" : ""} · ${new Date(s.date).toLocaleDateString()}</span></span>
-        <span class="score">${s.score}</span></li>`).join("");
+        <li><span>${escapeHTML(s.name)}<span class="visually-hidden">, </span><span class="date">${escapeHTML(s.correct)}${OF}${QUIZ_LEN} correct${s.relaxed ? SEP + "relaxed" : ""}${SEP}${new Date(s.date).toLocaleDateString()}</span></span>
+        <span class="score"><span class="visually-hidden">, </span>${s.score}<span class="visually-hidden"> points</span></span></li>`).join("");
     }
 
     function start() {
@@ -366,6 +380,7 @@
         b.disabled = true;
         if (b.textContent === item.a) b.classList.add("is-correct");
         else if (b.textContent === choice) b.classList.add("is-wrong");
+        markAnswer(b, b.textContent === item.a, b.textContent === choice);
       });
       if (right) {
         const bonus = relaxed ? 0 : Math.round(Math.max(0, timeLeft) * 5);
@@ -643,7 +658,7 @@
     if (info.date) parts.push("Released " + formatMbDate(info.date));
     if (info.editions) parts.push(info.editions + (info.editions === 1 ? " edition" : " editions"));
     if (info.genres.length) parts.push(info.genres.join(", "));
-    return escapeHTML(parts.join(" · "));
+    return parts.map(escapeHTML).join(SEP);
   }
 
   // Each key track links to YouTube (the official video when the song game has a verified one,
@@ -667,25 +682,30 @@
     const mbId = COVER_IDS[al.title] || "";
     const cover = coverImg(al);
     const mbLoadingHere = mbId && mbLoading && !mbInfo[mbId];
+    const t = escapeHTML(al.title);
+    const headingId = "album-" + al.year + "-" + al.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    // For screen readers each card is named by its heading, which also carries the year. The year badge
+    // and the title painted on the tile are hidden from them, so the title isn't read twice.
+    // Each "more info" link names its album, so a links list reads "Wikipedia: Sticky Fingers", not just "Wikipedia".
     // "is-loading" shows a spinner on the cover tile until the Cover Art Archive image arrives.
     return `
-      <article class="album-card">
+      <article class="album-card" aria-labelledby="${headingId}">
         <div class="album-art${cover ? " is-loading" : ""}" style="--art: linear-gradient(135deg, ${al.art[0]}, ${al.art[1]})">
-          <span class="year">${al.year}</span>
-          <span>${escapeHTML(al.title)}</span>
+          <span class="year" aria-hidden="true">${al.year}</span>
+          <span aria-hidden="true">${t}</span>
           ${cover}
         </div>
         <div class="album-body">
-          <h3>${escapeHTML(al.title)}</h3>
+          <h3 id="${headingId}">${t}<span class="visually-hidden">, ${al.year}</span></h3>
           <p class="album-mb${mbLoadingHere ? " status-loading" : ""}" data-rgid="${mbId}">${mbLoadingHere ? MB_LOADING_HTML : mbId ? mbLine(mbId) : ""}</p>
           <p>${escapeHTML(al.desc)}</p>
           <h4>Key tracks</h4>
           <ol class="track-list">${tracks}</ol>
           <div class="album-links">
-            <a href="${wiki(al.wiki)}" target="_blank" rel="noopener">Wikipedia ↗</a>
-            ${mbId ? `<a href="https://musicbrainz.org/release-group/${mbId}" target="_blank" rel="noopener">MusicBrainz ↗</a>` : ""}
-            <a href="${spotifySearch(al.title)}" target="_blank" rel="noopener">Spotify ↗</a>
-            <a href="${ytSearch(al.title + " album")}" target="_blank" rel="noopener">YouTube ↗</a>
+            <a href="${wiki(al.wiki)}" target="_blank" rel="noopener">Wikipedia<span class="visually-hidden">: ${t}</span>${NEW_TAB}</a>
+            ${mbId ? `<a href="https://musicbrainz.org/release-group/${mbId}" target="_blank" rel="noopener">MusicBrainz<span class="visually-hidden">: ${t}</span>${NEW_TAB}</a>` : ""}
+            <a href="${spotifySearch(al.title)}" target="_blank" rel="noopener">Spotify<span class="visually-hidden">: ${t}</span>${NEW_TAB}</a>
+            <a href="${ytSearch(al.title + " album")}" target="_blank" rel="noopener">YouTube<span class="visually-hidden">: ${t}</span>${NEW_TAB}</a>
           </div>
         </div>
       </article>`;
@@ -761,7 +781,7 @@
           mbInfo = data;
           if (mbStatus) {
             setStatus(mbStatus, "");
-            mbStatus.innerHTML = 'Release dates, edition counts and genre tags from <a href="https://musicbrainz.org/" target="_blank" rel="noopener">MusicBrainz</a>' +
+            mbStatus.innerHTML = 'Release dates, edition counts and genre tags from <a href="https://musicbrainz.org/" target="_blank" rel="noopener">MusicBrainz' + NEW_TAB + '</a>' +
               (stale ? " (a saved copy: MusicBrainz couldn't be reached just now)." : ".");
           }
         })
@@ -841,6 +861,7 @@
         b.disabled = true;
         if (b.textContent === song.title) b.classList.add("is-correct");
         else if (b.textContent === choice.title) b.classList.add("is-wrong");
+        markAnswer(b, b.textContent === song.title, b.textContent === choice.title);
       });
       if (right) {
         streak++;
@@ -859,7 +880,7 @@
       // offer a direct link in case the player is blocked (school/work filters, ad blockers, outages).
       const src = `https://www.youtube-nocookie.com/embed/${song.yt}?start=${song.start}&rel=0&modestbranding=1`;
       const watch = `https://www.youtube.com/watch?v=${song.yt}&t=${song.start}s`;
-      const link = `<a href="${watch}" target="_blank" rel="noopener">${navigator.onLine === false ? "Watch" : "Player not loading? Watch"} “${escapeHTML(song.title)}” on YouTube ↗</a>`;
+      const link = `<a href="${watch}" target="_blank" rel="noopener">${navigator.onLine === false ? "Watch" : "Player not loading? Watch"} “${escapeHTML(song.title)}” on YouTube${NEW_TAB}</a>`;
       els.player.innerHTML = navigator.onLine === false
         ? `<p class="notice"><span class="notice-text"><strong class="notice-title">Can't play <span>right now</span></strong> You seem to be offline, so the song can't play here. Once you're connected: ${link}</span></p>`
         : `<div class="player-frame">
@@ -980,7 +1001,7 @@
 
     rows.innerHTML = TOURS.map((t) => `
       <tr>
-        <td>${fmtMonth(t.start)}${t.end !== t.start ? " – " + fmtMonth(t.end) : ""}</td>
+        <td>${fmtMonth(t.start)}${t.end !== t.start ? RANGE + fmtMonth(t.end) : ""}</td>
         <td><strong>${escapeHTML(t.name)}</strong></td>
         <td class="muted" data-label="Regions">${escapeHTML(t.regions)}</td>
         <td class="muted" data-label="Notes">${escapeHTML(t.notes)}</td>
@@ -1080,14 +1101,14 @@
         const d = Math.floor(m.year / 10) * 10;
         if (d !== decade) { decade = d; html += `<h3 class="timeline-decade">${d}s</h3>`; }
         html += `
-          <article class="memory">
+          <article class="memory" aria-labelledby="mem-who-${escapeHTML(m.id)}">
             <header>
-              <span class="who">${escapeHTML(m.name)} · ${m.year}</span>
-              <span class="where">${escapeHTML(m.city)}${m.tour ? " · " + escapeHTML(m.tour) : ""}</span>
+              <span class="who" id="mem-who-${escapeHTML(m.id)}">${escapeHTML(m.name)}${SEP}${m.year}</span>
+              <span class="where">${escapeHTML(m.city)}${m.tour ? SEP + escapeHTML(m.tour) : ""}</span>
             </header>
             <p>${escapeHTML(m.story)}</p>
             <div class="pin-actions">
-              ${m.photo ? `<button class="btn btn--small btn--ghost" type="button" data-photo-id="${escapeHTML(m.id)}">📷 View photo</button>` : ""}
+              ${m.photo ? `<button class="btn btn--small btn--ghost" type="button" data-photo-id="${escapeHTML(m.id)}"><span aria-hidden="true">📷 </span>View photo</button>` : ""}
               <button class="btn btn--small btn--ghost" type="button" data-like="${escapeHTML(m.id)}"
                 aria-pressed="${isLiked}" ${isLiked ? 'aria-disabled="true"' : ""}
                 aria-label="${isLiked ? "You liked this memory" : "Like this memory"} (${m.likes || 0} likes)">♥ ${m.likes || 0}</button>
@@ -1193,7 +1214,7 @@
               <img src="${urls.thumb}" alt="${escapeHTML(alt)}" loading="lazy" width="${r.thumbW}" height="${r.thumbH}">
               <span class="photo-expand" aria-hidden="true">⤢</span>
             </button>
-            <figcaption><strong>${escapeHTML(m.name)}</strong> · ${m.year}<br><span>${escapeHTML(m.city)}</span></figcaption>
+            <figcaption><strong>${escapeHTML(m.name)}</strong>${SEP}${m.year}<br><span>${escapeHTML(m.city)}</span></figcaption>
           </figure>`;
       }).join("");
     }
@@ -1525,8 +1546,8 @@
             <span class="form-note">by ${escapeHTML(g.name)}</span>
           </figcaption>
           ${withActions ? `<div class="mod-actions">
-            <button class="btn btn--small" type="button" data-approve="${g.id}">Approve</button>
-            <button class="btn btn--small btn--danger" type="button" data-reject="${g.id}">Reject</button>
+            <button class="btn btn--small" type="button" data-approve="${g.id}" aria-label="Approve: ${escapeHTML(g.category)} by ${escapeHTML(g.name)}">Approve</button>
+            <button class="btn btn--small btn--danger" type="button" data-reject="${g.id}" aria-label="Reject: ${escapeHTML(g.category)} by ${escapeHTML(g.name)}">Reject</button>
           </div>` : ""}
         </figure>`;
     }
@@ -1731,7 +1752,7 @@
     const guess = guesses.find((g) => g.match.test(path));
     if (guess) {
       // Relative link: 404.html sets a <base> pointing at the site root, so this works on GitHub Pages and locally.
-      el.innerHTML += ` · Did you mean <a href="${guess.href}">${guess.label}</a>?`;
+      el.innerHTML += `${SEP}Did you mean <a href="${guess.href}">${guess.label}</a>?`;
     }
   }
 
