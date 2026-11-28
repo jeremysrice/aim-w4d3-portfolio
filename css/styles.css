@@ -382,18 +382,29 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 .form-status { min-height: 1.4em; font-size: 0.92rem; margin: 0; }
 .form-status.is-error { color: var(--danger); }
 .form-status.is-success { color: var(--success); }
-.form-note.is-error { color: var(--danger); }
-.form-note .btn { margin-left: 0.4rem; vertical-align: middle; }
-
-/* Friendly notice shown at the top of <main> if part of the page fails to start. */
-.page-error {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem;
-  margin-top: 1rem; padding: 0.85rem 1rem;
-  border: 1px solid var(--danger); border-radius: 10px;
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-}
-.page-error p { margin: 0; flex: 1 1 16rem; }
 .player-fallback { margin-top: 0.5rem; }
+
+/* ---------- Error notices ----------
+   Shown when something can't load (offline, an API is down, a feature failed to start).
+   Styled like the site's cards, with the same accent bar as the song-game clue, so a
+   problem still looks like part of the site rather than a browser error. */
+.notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem;
+  margin: 0 0 1rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--coal-700);
+  border: 1px solid var(--coal-600);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.95rem;
+}
+.notice-text { flex: 1 1 18rem; margin: 0; }
+.notice-title { display: block; margin-bottom: 0.15rem; font-family: Georgia, "Times New Roman", serif; font-size: 1.2rem; } /* 19.2px bold = "large text", so the light-theme red (3.5:1) passes AA */
+.notice-title span { color: var(--amber); }
+.notice .btn { flex: none; }
+.page-error { padding-top: 1.25rem; }
+.page-error .notice { margin: 0; box-shadow: var(--shadow); }
 
 .card {
   background: var(--coal-700);

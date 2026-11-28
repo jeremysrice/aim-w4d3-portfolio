@@ -84,9 +84,10 @@
     if (!main || $(".page-error", main)) return;
     const box = document.createElement("div");
     box.className = "page-error container";
-    box.setAttribute("role", "alert");
-    box.innerHTML = `<p>${escapeHTML(msg)}</p>
-      <button class="btn btn--small" type="button">Reload the page</button>`;
+    box.innerHTML = `<div class="notice" role="alert">
+        <p class="notice-text"><strong class="notice-title">This page hit a <span>bad note</span></strong> ${escapeHTML(msg)}</p>
+        <button class="btn btn--small" type="button">Reload the page</button>
+      </div>`;
     box.querySelector("button").addEventListener("click", () => location.reload());
     main.prepend(box);
   }
@@ -708,7 +709,8 @@
       if (mbLoading) return;
       mbLoading = true;
       if (mbStatus) {
-        setStatus(mbStatus, "Loading release dates from MusicBrainz…");
+        mbStatus.classList.remove("notice");
+        mbStatus.textContent = "Loading release dates from MusicBrainz…";
         mbStatus.setAttribute("aria-busy", "true");
       }
       fetchMusicBrainzAlbums()
@@ -716,7 +718,6 @@
           mbInfo = data;
           $$(".album-mb", grid).forEach((p) => { p.innerHTML = mbLine(p.dataset.rgid); });
           if (mbStatus) {
-            setStatus(mbStatus, "");
             mbStatus.innerHTML = 'Release dates, edition counts and genre tags from <a href="https://musicbrainz.org/" target="_blank" rel="noopener">MusicBrainz</a>' +
               (stale ? " (a saved copy: MusicBrainz couldn't be reached just now)." : ".");
           }
@@ -725,7 +726,8 @@
           console.warn("MusicBrainz:", err);
           if (!mbStatus) return;
           // Explain what went wrong, reassure that the page still works, and offer a retry.
-          setStatus(mbStatus, friendlyNetworkError(err, "MusicBrainz") + " Release dates are hidden for now; everything else works. ", "error");
+          mbStatus.classList.add("notice");
+          mbStatus.innerHTML = `<span class="notice-text"><strong class="notice-title">Release dates <span>unavailable</span></strong> ${escapeHTML(friendlyNetworkError(err, "MusicBrainz"))} The albums, tracks and links below all still work.</span>`;
           const retry = document.createElement("button");
           retry.type = "button";
           retry.className = "btn btn--small btn--ghost";
@@ -814,7 +816,7 @@
       const watch = `https://www.youtube.com/watch?v=${song.yt}&t=${song.start}s`;
       const link = `<a href="${watch}" target="_blank" rel="noopener">${navigator.onLine === false ? "Watch" : "Player not loading? Watch"} “${escapeHTML(song.title)}” on YouTube ↗</a>`;
       els.player.innerHTML = navigator.onLine === false
-        ? `<p class="form-status is-error">You seem to be offline, so the song can't play here. Once you're connected: ${link}</p>`
+        ? `<p class="notice"><span class="notice-text"><strong class="notice-title">Can't play <span>right now</span></strong> You seem to be offline, so the song can't play here. Once you're connected: ${link}</span></p>`
         : `<iframe src="${src}" title="${escapeHTML(song.title)}: official YouTube player"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>
