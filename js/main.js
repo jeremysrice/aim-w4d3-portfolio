@@ -92,8 +92,16 @@
     main.prepend(box);
   }
 
+  // A small spinning ring (CSS in "Loading spinner"). Hidden from screen readers:
+  // the text next to it ("Loading…", "Checking…") is what gets announced.
+  const SPINNER = '<span class="spinner" aria-hidden="true"></span>';
+
+  // type: "error", "success", or "loading" (shows a spinner before the message).
   function setStatus(el, msg, type) {
     el.textContent = msg;
+    const loading = type === "loading" && !!msg;
+    if (loading) el.insertAdjacentHTML("afterbegin", SPINNER);
+    el.classList.toggle("status-loading", loading);
     el.classList.toggle("is-error", type === "error");
     el.classList.toggle("is-success", type === "success");
   }
@@ -560,6 +568,8 @@
   const MB_CACHE_MS = 24 * 60 * 60 * 1000;
   const MB_TIMEOUT_MS = 10000;
   let mbInfo = {}; // release-group ID -> { date, editions, genres }
+  let mbLoading = false; // true while the request is in flight: cards show a spinner in their info line
+  const MB_LOADING_HTML = `${SPINNER}Loading release info…`;
 
   // A saved copy is only usable if it has an entry, in the expected shape, for every album.
   function validMbData(data) {
@@ -647,16 +657,19 @@
   function albumCard(al) {
     const tracks = al.tracks.map(trackItem).join("");
     const mbId = COVER_IDS[al.title] || "";
+    const cover = coverImg(al);
+    const mbLoadingHere = mbId && mbLoading && !mbInfo[mbId];
+    // "is-loading" shows a spinner on the cover tile until the Cover Art Archive image arrives.
     return `
       <article class="album-card">
-        <div class="album-art" style="--art: linear-gradient(135deg, ${al.art[0]}, ${al.art[1]})">
+        <div class="album-art${cover ? " is-loading" : ""}" style="--art: linear-gradient(135deg, ${al.art[0]}, ${al.art[1]})">
           <span class="year">${al.year}</span>
           <span>${escapeHTML(al.title)}</span>
-          ${coverImg(al)}
+          ${cover}
         </div>
         <div class="album-body">
           <h3>${escapeHTML(al.title)}</h3>
-          <p class="album-mb" data-rgid="${mbId}">${mbId ? mbLine(mbId) : ""}</p>
+          <p class="album-mb${mbLoadingHere ? " status-loading" : ""}" data-rgid="${mbId}">${mbLoadingHere ? MB_LOADING_HTML : mbId ? mbLine(mbId) : ""}</p>
           <p>${escapeHTML(al.desc)}</p>
           <h4>Key tracks</h4>
           <ol class="track-list">${tracks}</ol>
@@ -693,31 +706,53 @@
     search.addEventListener("input", render);
     era.addEventListener("change", render);
 
-    // If a cover fails to load, remove it so the gradient tile with the album title shows instead.
-    // (Image "error" events don't bubble, so listen in the capture phase.)
-    grid.addEventListener("error", (e) => {
-      if (e.target.classList && e.target.classList.contains("album-cover")) e.target.remove();
+    // Cover spinners: stop when the image arrives. If a cover fails, remove it so the
+    // gradient tile with the album title shows instead.
+    // (Image load/error events don't bubble, so listen in the capture phase.)
+    const isCover = (el) => el.classList && el.classList.contains("album-cover");
+    grid.addEventListener("load", (e) => {
+      if (isCover(e.target)) e.target.parentElement.classList.remove("is-loading");
     }, true);
+    grid.addEventListener("error", (e) => {
+      if (!isCover(e.target)) return;
+      e.target.parentElement.classList.remove("is-loading");
+      e.target.remove();
+    }, true);
+    // Re-rendering (search/filter) rebuilds the cards; covers already in the browser cache
+    // may be complete before a load event can be seen, so clear those spinners straight away.
+    const clearCachedCoverSpinners = () => $$(".album-cover", grid).forEach((img) => {
+      if (img.complete && img.naturalWidth) img.parentElement.classList.remove("is-loading");
+    });
+    search.addEventListener("input", clearCachedCoverSpinners);
+    era.addEventListener("change", clearCachedCoverSpinners);
+
+    // Show every card's info line as loading, or fill it from mbInfo.
+    const paintMbLines = () => $$(".album-mb", grid).forEach((p) => {
+      const loading = mbLoading && !!p.dataset.rgid && !mbInfo[p.dataset.rgid];
+      p.classList.toggle("status-loading", loading);
+      p.innerHTML = loading ? MB_LOADING_HTML : mbLine(p.dataset.rgid);
+    });
 
     render();
+    clearCachedCoverSpinners();
 
     // The cards work without MusicBrainz; when its data arrives, fill in each card's info line.
     const mbStatus = $("#album-mb-status");
-    let mbLoading = false;
 
     function loadMusicBrainz() {
       if (mbLoading) return;
       mbLoading = true;
+      paintMbLines();
       if (mbStatus) {
         mbStatus.classList.remove("notice");
-        mbStatus.textContent = "Loading release dates from MusicBrainz…";
+        setStatus(mbStatus, "Loading release dates from MusicBrainz…", "loading");
         mbStatus.setAttribute("aria-busy", "true");
       }
       fetchMusicBrainzAlbums()
         .then(({ data, stale }) => {
           mbInfo = data;
-          $$(".album-mb", grid).forEach((p) => { p.innerHTML = mbLine(p.dataset.rgid); });
           if (mbStatus) {
+            setStatus(mbStatus, "");
             mbStatus.innerHTML = 'Release dates, edition counts and genre tags from <a href="https://musicbrainz.org/" target="_blank" rel="noopener">MusicBrainz</a>' +
               (stale ? " (a saved copy: MusicBrainz couldn't be reached just now)." : ".");
           }
@@ -726,6 +761,7 @@
           console.warn("MusicBrainz:", err);
           if (!mbStatus) return;
           // Explain what went wrong, reassure that the page still works, and offer a retry.
+          setStatus(mbStatus, "");
           mbStatus.classList.add("notice");
           mbStatus.innerHTML = `<span class="notice-text"><strong class="notice-title">Release dates <span>unavailable</span></strong> ${escapeHTML(friendlyNetworkError(err, "MusicBrainz"))} The albums, tracks and links below all still work.</span>`;
           const retry = document.createElement("button");
@@ -737,6 +773,7 @@
         })
         .finally(() => {
           mbLoading = false;
+          paintMbLines(); // filled in on success; spinners cleared on failure
           if (mbStatus) mbStatus.removeAttribute("aria-busy");
         });
     }
@@ -817,10 +854,22 @@
       const link = `<a href="${watch}" target="_blank" rel="noopener">${navigator.onLine === false ? "Watch" : "Player not loading? Watch"} “${escapeHTML(song.title)}” on YouTube ↗</a>`;
       els.player.innerHTML = navigator.onLine === false
         ? `<p class="notice"><span class="notice-text"><strong class="notice-title">Can't play <span>right now</span></strong> You seem to be offline, so the song can't play here. Once you're connected: ${link}</span></p>`
-        : `<iframe src="${src}" title="${escapeHTML(song.title)}: official YouTube player"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>
+        : `<div class="player-frame">
+            <div class="player-loading" aria-hidden="true">${SPINNER}Loading the player…</div>
+            <iframe src="${src}" title="${escapeHTML(song.title)}: official YouTube player"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>
+          </div>
           <p class="form-note player-fallback">${link}</p>`;
+      // Remove the spinner once the player has loaded (or after 20 seconds, so it never spins forever;
+      // the "Player not loading?" link below covers a player that never arrives).
+      const frame = $("iframe", els.player);
+      const loader = $(".player-loading", els.player);
+      if (frame && loader) {
+        const done = () => { clearTimeout(giveUp); loader.remove(); };
+        const giveUp = setTimeout(done, 20000);
+        frame.addEventListener("load", done, { once: true });
+      }
       els.player.hidden = false;
 
       if (round + 1 < deck.length) {
@@ -1076,7 +1125,7 @@
       if (problem) { photoInput.value = ""; return setStatus(status, problem, "error"); }
 
       photoBox.classList.add("is-checking");
-      setStatus(status, "Checking your photo…");
+      setStatus(status, "Checking your photo…", "loading");
       try {
         const result = await screeningFor(file);
         if (photoInput.files[0] !== file) return; // a different photo was chosen meanwhile
@@ -1213,7 +1262,7 @@
       const id = uid();
       if (file) {
         submitBtn.disabled = true;
-        setStatus(status, "Checking your photo…");
+        setStatus(status, "Checking your photo…", "loading");
         // Screening is enforced here too, not just when the photo is picked.
         let img;
         try {
@@ -1229,7 +1278,7 @@
           showPreview(null);
           return setStatus(status, screenErrorMsg(err), "error");
         }
-        setStatus(status, "Resizing your photo…");
+        setStatus(status, "Resizing your photo…", "loading");
         try {
           const [full, thumb] = await Promise.all([scaleToBlob(img, PHOTO_MAX, 0.85), scaleToBlob(img, THUMB_MAX, 0.8)]);
           const s = Math.min(1, THUMB_MAX / Math.max(img.naturalWidth, img.naturalHeight));
@@ -1485,7 +1534,7 @@
       if (!file) return setStatus(status, "");
       const problem = galProblem(file);
       if (problem) { fileInput.value = ""; return setStatus(status, problem, "error"); }
-      setStatus(status, "Checking your image…");
+      setStatus(status, "Checking your image…", "loading");
       try {
         const result = await screeningFor(file);
         if (fileInput.files[0] !== file) return; // a different file was chosen meanwhile
@@ -1519,7 +1568,7 @@
       let img = null;
       if (file) {
         // Screening is enforced at submit time too, not just when the file is picked.
-        setStatus(status, "Checking your image…");
+        setStatus(status, "Checking your image…", "loading");
         try {
           const result = await screeningFor(file);
           if (!result.ok) { fileInput.value = ""; return setStatus(status, SCREEN_REJECT_MSG, "error"); }
@@ -1527,7 +1576,7 @@
           fileInput.value = "";
           return setStatus(status, screenErrorMessage(err, "You can still post without an image."), "error");
         }
-        setStatus(status, "Processing image…");
+        setStatus(status, "Processing image…", "loading");
       }
       try {
         if (file) img = await resizeImage(file);
