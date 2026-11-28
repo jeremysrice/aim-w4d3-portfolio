@@ -1168,7 +1168,7 @@
               ${m.photo ? `<button class="btn btn--small btn--ghost" type="button" data-photo-id="${escapeHTML(m.id)}"><span aria-hidden="true">📷 </span>View photo</button>` : ""}
               <button class="btn btn--small btn--ghost" type="button" data-like="${escapeHTML(m.id)}"
                 aria-pressed="${isLiked}" ${isLiked ? 'aria-disabled="true"' : ""}
-                aria-label="${isLiked ? "You liked this memory" : "Like this memory"} (${m.likes || 0} likes)">♥ ${m.likes || 0}</button>
+                aria-label="${isLiked ? "You liked this memory" : "Like this memory"} (${m.likes || 0} ${(m.likes || 0) === 1 ? "like" : "likes"})">♥ ${m.likes || 0}</button>
             </div>
           </article>`;
       });
