@@ -79,16 +79,24 @@
 
   // Shows a friendly notice at the top of the page if part of it fails to start,
   // so a single broken feature never leaves a blank or half-built page with no explanation.
+  // Visitors can reload or dismiss it; once dismissed it stays away until the next page load.
+  let pageErrorDismissed = false;
   function showPageError(msg) {
     const main = $("main");
-    if (!main || $(".page-error", main)) return;
+    if (!main || pageErrorDismissed || $(".page-error", main)) return;
     const box = document.createElement("div");
     box.className = "page-error container";
     box.innerHTML = `<div class="notice" role="alert">
         <p class="notice-text"><strong class="notice-title">This page hit a <span>bad note</span></strong> ${escapeHTML(msg)}</p>
-        <button class="btn btn--small" type="button">Reload the page</button>
+        <button class="btn btn--small" type="button" data-page-error="reload">Reload the page</button>
+        <button class="btn btn--small btn--ghost" type="button" data-page-error="dismiss" aria-label="Dismiss this message">Dismiss</button>
       </div>`;
-    box.querySelector("button").addEventListener("click", () => location.reload());
+    $('[data-page-error="reload"]', box).addEventListener("click", () => location.reload());
+    $('[data-page-error="dismiss"]', box).addEventListener("click", () => {
+      pageErrorDismissed = true;
+      box.remove();
+      main.focus({ preventScroll: true }); // the button is gone, so put focus somewhere sensible
+    });
     main.prepend(box);
   }
 
@@ -1360,17 +1368,36 @@
   const SCREEN_EXPLICIT_MAX = 0.5;
   const SCREEN_SEXY_MAX = 0.8;
 
+  // Loads a script once. Each <script> tag records its state in data-state:
+  //   "loading" -> still downloading, "loaded" -> done. A tag that fails is removed, so a retry starts fresh.
+  // Waiting gives up after 45 seconds, but the tag is left in place: removing it wouldn't cancel the
+  // download, and if the file arrives late, a retry can use it instead of downloading it a second time.
   function loadScript(src, integrity) {
-    return new Promise((resolve, reject) => {
-      const s = document.createElement("script");
+    let s = document.querySelector(`script[src="${src}"]`);
+    if (s && s.dataset.state === "loaded") return Promise.resolve();
+    if (!s) {
+      s = document.createElement("script");
       s.src = src;
       s.integrity = integrity;
       s.crossOrigin = "anonymous";
-      // On a timeout, also remove the tag: otherwise a retry would see it, skip loading, and fail again.
-      const timer = setTimeout(() => { s.remove(); reject(new Error("screen-load")); }, 45000);
-      s.onload = () => { clearTimeout(timer); resolve(); };
-      s.onerror = () => { clearTimeout(timer); s.remove(); reject(new Error("screen-load")); };
-      document.head.appendChild(s);
+      s.dataset.state = "loading";
+      const tag = s;
+      tag.addEventListener("load", () => { tag.dataset.state = "loaded"; });
+      tag.addEventListener("error", () => { tag.remove(); });
+      document.head.appendChild(tag);
+    }
+    const tag = s;
+    return new Promise((resolve, reject) => {
+      const stop = () => {
+        clearTimeout(timer);
+        tag.removeEventListener("load", onLoad);
+        tag.removeEventListener("error", onError);
+      };
+      const onLoad = () => { stop(); resolve(); };
+      const onError = () => { stop(); reject(new Error("screen-load")); };
+      const timer = setTimeout(onError, 45000);
+      tag.addEventListener("load", onLoad);
+      tag.addEventListener("error", onError);
     });
   }
 
@@ -1379,7 +1406,7 @@
     if (!screenerPromise) {
       screenerPromise = (async () => {
         for (const [src, integrity] of SCREEN_SCRIPTS) {
-          if (!document.querySelector(`script[src="${src}"]`)) await loadScript(src, integrity);
+          await loadScript(src, integrity); // instant if already loaded; waits on a late download
         }
         if (!window.nsfwjs) throw new Error("screen-load");
         return window.nsfwjs.load("MobileNetV2");
