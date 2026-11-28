@@ -52,6 +52,45 @@
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+  /* ----- Network errors -----
+     fetch() only rejects when the request never completes (offline, DNS failure, blocked, aborted).
+     An HTTP error such as 404 or 503 still "succeeds", so callers check res.ok and throw an
+     HttpError. friendlyNetworkError() turns any of these into a sentence a visitor can act on. */
+  class HttpError extends Error {
+    constructor(status, service) {
+      super(`${service} returned HTTP ${status}`);
+      this.name = "HttpError";
+      this.status = status;
+    }
+  }
+
+  function friendlyNetworkError(err, service) {
+    if (navigator.onLine === false) return "You seem to be offline. Check your internet connection and try again.";
+    if (err && err.name === "AbortError") return `${service} took too long to answer. It may be busy; try again in a minute.`;
+    if (err instanceof HttpError) {
+      if (err.status === 429 || err.status === 503) return `${service} is busy right now. Try again in a minute.`;
+      if (err.status >= 500) return `${service} is having problems right now. Try again later.`;
+      return `${service} couldn't handle the request (error ${err.status}).`;
+    }
+    if (err instanceof SyntaxError) return `${service} sent back something unexpected. Try again later.`;
+    if (err && err.message === "incomplete") return `${service} sent back incomplete data. Try again later.`;
+    return `Couldn't reach ${service}. Check your connection, or try again later.`;
+  }
+
+  // Shows a friendly notice at the top of the page if part of it fails to start,
+  // so a single broken feature never leaves a blank or half-built page with no explanation.
+  function showPageError(msg) {
+    const main = $("main");
+    if (!main || $(".page-error", main)) return;
+    const box = document.createElement("div");
+    box.className = "page-error container";
+    box.setAttribute("role", "alert");
+    box.innerHTML = `<p>${escapeHTML(msg)}</p>
+      <button class="btn btn--small" type="button">Reload the page</button>`;
+    box.querySelector("button").addEventListener("click", () => location.reload());
+    main.prepend(box);
+  }
+
   function setStatus(el, msg, type) {
     el.textContent = msg;
     el.classList.toggle("is-error", type === "error");
@@ -544,7 +583,7 @@
     const timer = setTimeout(() => controller.abort(), MB_TIMEOUT_MS);
     try {
       const res = await fetch(url, { signal: controller.signal });
-      if (!res.ok) throw new Error("MusicBrainz returned HTTP " + res.status); // e.g. 503 when rate-limited
+      if (!res.ok) throw new HttpError(res.status, "MusicBrainz"); // e.g. 503 when rate-limited
       const json = await res.json();
 
       const data = {};
@@ -557,12 +596,12 @@
         };
       }
       // Don't save (or show) an empty or partial answer, e.g. while MusicBrainz's search index is rebuilding.
-      if (!validMbData(data)) throw new Error("MusicBrainz returned incomplete album data");
+      if (!validMbData(data)) throw new Error("incomplete");
       store.set(MB_CACHE_KEY, { savedAt: Date.now(), data });
       return { data, fromCache: false };
     } catch (err) {
       // Offline, timed out or rate-limited: fall back to an older cached copy if there is one.
-      if (cached) return { data: cached.data, fromCache: true, stale: true };
+      if (cached) return { data: cached.data, fromCache: true, stale: true, error: err };
       throw err;
     } finally {
       clearTimeout(timer);
@@ -663,17 +702,45 @@
 
     // The cards work without MusicBrainz; when its data arrives, fill in each card's info line.
     const mbStatus = $("#album-mb-status");
-    if (mbStatus) mbStatus.textContent = "Loading release dates from MusicBrainz…";
-    fetchMusicBrainzAlbums()
-      .then(({ data, stale }) => {
-        mbInfo = data;
-        $$(".album-mb", grid).forEach((p) => { p.innerHTML = mbLine(p.dataset.rgid); });
-        if (mbStatus) mbStatus.innerHTML = 'Release dates, edition counts and genre tags from <a href="https://musicbrainz.org/" target="_blank" rel="noopener">MusicBrainz</a>' +
-          (stale ? " (saved copy; MusicBrainz couldn't be reached just now)." : ".");
-      })
-      .catch(() => {
-        if (mbStatus) mbStatus.textContent = "Couldn't reach MusicBrainz, so release dates aren't shown. Everything else works.";
-      });
+    let mbLoading = false;
+
+    function loadMusicBrainz() {
+      if (mbLoading) return;
+      mbLoading = true;
+      if (mbStatus) {
+        setStatus(mbStatus, "Loading release dates from MusicBrainz…");
+        mbStatus.setAttribute("aria-busy", "true");
+      }
+      fetchMusicBrainzAlbums()
+        .then(({ data, stale }) => {
+          mbInfo = data;
+          $$(".album-mb", grid).forEach((p) => { p.innerHTML = mbLine(p.dataset.rgid); });
+          if (mbStatus) {
+            setStatus(mbStatus, "");
+            mbStatus.innerHTML = 'Release dates, edition counts and genre tags from <a href="https://musicbrainz.org/" target="_blank" rel="noopener">MusicBrainz</a>' +
+              (stale ? " (a saved copy: MusicBrainz couldn't be reached just now)." : ".");
+          }
+        })
+        .catch((err) => {
+          console.warn("MusicBrainz:", err);
+          if (!mbStatus) return;
+          // Explain what went wrong, reassure that the page still works, and offer a retry.
+          setStatus(mbStatus, friendlyNetworkError(err, "MusicBrainz") + " Release dates are hidden for now; everything else works. ", "error");
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "btn btn--small btn--ghost";
+          retry.textContent = "Try again";
+          retry.addEventListener("click", () => { loadMusicBrainz(); mbStatus.focus(); });
+          mbStatus.append(retry);
+        })
+        .finally(() => {
+          mbLoading = false;
+          if (mbStatus) mbStatus.removeAttribute("aria-busy");
+        });
+    }
+    loadMusicBrainz();
+    // If the visitor was offline and reconnects, quietly try again.
+    window.addEventListener("online", () => { if (!Object.keys(mbInfo).length) loadMusicBrainz(); });
   }
 
   function initSongGame() {
@@ -741,10 +808,17 @@
       els.streak.textContent = streak;
 
       // Official embedded player (privacy-enhanced mode), loaded only after the guess so the title doesn't give it away.
+      // A cross-site iframe gives no load-error event, so: check for offline up front, and always
+      // offer a direct link in case the player is blocked (school/work filters, ad blockers, outages).
       const src = `https://www.youtube-nocookie.com/embed/${song.yt}?start=${song.start}&rel=0&modestbranding=1`;
-      els.player.innerHTML = `<iframe src="${src}" title="${escapeHTML(song.title)}: official YouTube player"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-        referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>`;
+      const watch = `https://www.youtube.com/watch?v=${song.yt}&t=${song.start}s`;
+      const link = `<a href="${watch}" target="_blank" rel="noopener">${navigator.onLine === false ? "Watch" : "Player not loading? Watch"} “${escapeHTML(song.title)}” on YouTube ↗</a>`;
+      els.player.innerHTML = navigator.onLine === false
+        ? `<p class="form-status is-error">You seem to be offline, so the song can't play here. Once you're connected: ${link}</p>`
+        : `<iframe src="${src}" title="${escapeHTML(song.title)}: official YouTube player"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>
+          <p class="form-note player-fallback">${link}</p>`;
       els.player.hidden = false;
 
       if (round + 1 < deck.length) {
@@ -1241,7 +1315,8 @@
       s.src = src;
       s.integrity = integrity;
       s.crossOrigin = "anonymous";
-      const timer = setTimeout(() => reject(new Error("screen-load")), 45000);
+      // On a timeout, also remove the tag: otherwise a retry would see it, skip loading, and fail again.
+      const timer = setTimeout(() => { s.remove(); reject(new Error("screen-load")); }, 45000);
       s.onload = () => { clearTimeout(timer); resolve(); };
       s.onerror = () => { clearTimeout(timer); s.remove(); reject(new Error("screen-load")); };
       document.head.appendChild(s);
@@ -1278,7 +1353,10 @@
   const screenings = new WeakMap();
   function screeningFor(file) {
     if (!screenings.has(file)) {
-      screenings.set(file, loadImageFile(file).then(async (img) => ({ ok: (await screenPhoto(img)).ok, img })));
+      screenings.set(file, loadImageFile(file)
+        .then(async (img) => ({ ok: (await screenPhoto(img)).ok, img }))
+        // Forget a failure (e.g. the screener couldn't download), so trying the same file again retries.
+        .catch((err) => { screenings.delete(file); throw err; }));
     }
     return screenings.get(file);
   }
@@ -1286,7 +1364,10 @@
   function screenErrorMessage(err, fallbackTip) {
     return err && err.message === "decode failed"
       ? "That image couldn't be read. Try a JPG or PNG."
-      : `Image screening couldn't load (check your connection), so images can't be added right now.${fallbackTip ? " " + fallbackTip : ""}`;
+      : (navigator.onLine === false
+          ? "You seem to be offline, and the image checker needs to download before an image can be added."
+          : "The image checker couldn't download (check your connection, then choose the image again), so images can't be added right now.") +
+        (fallbackTip ? " " + fallbackTip : "");
   }
 
   // Photos are stored in IndexedDB rather than localStorage: a 1600px photo is a few hundred KB,
@@ -1623,20 +1704,28 @@
 
   /* ---------- Boot ---------- */
 
+  // Each feature starts on its own: if one throws, the others still run, and the visitor
+  // sees a short notice instead of a page that silently stopped part-way.
+  const FEATURES = [
+    initNav, initFooterNav, initThemeToggle, initPageTransitions, initTrivia, initAlbums,
+    initSongGame, initTours, initLightbox, initMemories, initGallery, initNotFound,
+    initSkipLink, initBackToTop
+  ];
+
   document.addEventListener("DOMContentLoaded", () => {
-    initNav();
-    initFooterNav();
-    initThemeToggle();
-    initPageTransitions();
-    initTrivia();
-    initAlbums();
-    initSongGame();
-    initTours();
-    initLightbox();
-    initMemories();
-    initGallery();
-    initNotFound();
-    initSkipLink();
-    initBackToTop();
+    for (const init of FEATURES) {
+      try {
+        init();
+      } catch (err) {
+        console.error(`${init.name} failed:`, err);
+        showPageError("Part of this page didn't load properly. Reloading usually fixes it.");
+      }
+    }
+  });
+
+  // Last line of defence for async code (fetches, storage) whose errors weren't otherwise caught.
+  window.addEventListener("unhandledrejection", (e) => {
+    console.error("Unhandled error:", e.reason);
+    showPageError("Something on this page didn't load. Check your connection and reload the page.");
   });
 })();

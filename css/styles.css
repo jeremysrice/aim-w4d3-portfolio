@@ -382,6 +382,18 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 .form-status { min-height: 1.4em; font-size: 0.92rem; margin: 0; }
 .form-status.is-error { color: var(--danger); }
 .form-status.is-success { color: var(--success); }
+.form-note.is-error { color: var(--danger); }
+.form-note .btn { margin-left: 0.4rem; vertical-align: middle; }
+
+/* Friendly notice shown at the top of <main> if part of the page fails to start. */
+.page-error {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem;
+  margin-top: 1rem; padding: 0.85rem 1rem;
+  border: 1px solid var(--danger); border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.page-error p { margin: 0; flex: 1 1 16rem; }
+.player-fallback { margin-top: 0.5rem; }
 
 .card {
   background: var(--coal-700);
