@@ -78,7 +78,10 @@
 *::before,
 *::after { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; }
+/* scroll-padding: when the browser scrolls to a focused item (Tab, Shift+Tab, skip link), it leaves
+   room for the sticky header at the top and the back-to-top button at the bottom, so the focused
+   item is never hidden behind them (WCAG 2.4.11 Focus Not Obscured). */
+html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; scroll-padding-bottom: 5rem; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -374,6 +377,12 @@ textarea { min-height: 110px; resize: vertical; }
 ::placeholder { color: var(--placeholder); opacity: 1; }
 /* Focused fields keep the site-wide focus ring (from :focus-visible) as well as a red/amber border. */
 input:focus, select:focus, textarea:focus { border-color: var(--amber); }
+/* A field with an error (set by fieldError() in main.js). The message above the submit button
+   names the field, so colour isn't the only clue. */
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--danger); border-width: 2px; }
+.upload-box:has(input[aria-invalid="true"]) { border-color: var(--danger); }
+/* The error message shown under that field. */
+.field-error { margin: 0.35rem 0 0; color: var(--danger); font-size: 0.85rem; font-weight: 600; }
 input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
 
 /* A text label for a field whose real <label> is something else (e.g. the photo upload box). */

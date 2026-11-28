@@ -52,6 +52,46 @@
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+  /* ----- Form errors (WCAG 3.3.1) -----
+     fieldError() says what's wrong with one specific field, marks that field invalid (screen readers
+     say "invalid entry"), links it to the message with aria-describedby, and moves focus to it.
+     The mark clears as soon as the visitor edits the field. */
+  function setDescribedBy(field, id, on) {
+    const ids = (field.getAttribute("aria-describedby") || "").split(/\s+/).filter((x) => x && x !== id);
+    if (on) ids.push(id);
+    if (ids.length) field.setAttribute("aria-describedby", ids.join(" "));
+    else field.removeAttribute("aria-describedby");
+  }
+  function clearFieldError(field) {
+    if (field.getAttribute("aria-invalid") !== "true") return;
+    field.removeAttribute("aria-invalid");
+    const note = document.getElementById(field.id + "-error");
+    if (note) note.remove();
+    setDescribedBy(field, field.id + "-error", false);
+  }
+  function clearFieldErrors(form) { $$('[aria-invalid="true"]', form).forEach(clearFieldError); }
+  // The message is announced once through the form's status line, and also shown right under
+  // the field (where a sighted visitor is looking, since focus moves there).
+  function fieldError(statusEl, field, msg) {
+    setStatus(statusEl, msg, "error");
+    if (!field) return;
+    clearFieldErrors(field.form || document);
+    field.setAttribute("aria-invalid", "true");
+    const note = document.createElement("p");
+    note.className = "field-error";
+    note.id = field.id + "-error";
+    note.textContent = msg;
+    (field.closest(".upload-box") || field).after(note);
+    setDescribedBy(field, note.id, true);
+    field.focus();
+  }
+  // Clear a field's error mark when the visitor changes it.
+  function watchFieldErrors(form) {
+    const clear = (e) => { if (e.target.matches("input, select, textarea")) clearFieldError(e.target); };
+    form.addEventListener("input", clear);
+    form.addEventListener("change", clear);
+  }
+
   // After a game answer, right and wrong are shown by colour. This puts the same
   // information into each choice's spoken name, e.g. "Wild Horses (your answer, correct)".
   function markAnswer(btn, isRight, isChosen) {
@@ -226,9 +266,14 @@
       else a.removeAttribute("aria-current");
     });
 
-    const close = () => {
+    const nav = toggle.closest("nav");
+    // returnFocus: if focus was on a link inside the menu, put it back on the menu button
+    // (otherwise closing hides the focused link and focus is lost).
+    const close = (returnFocus) => {
+      const focusInMenu = links.contains(document.activeElement);
       links.classList.remove("is-open");
       toggle.setAttribute("aria-expanded", "false");
+      if (returnFocus && focusInMenu) toggle.focus();
     };
 
     toggle.addEventListener("click", () => {
@@ -237,7 +282,14 @@
     });
 
     links.addEventListener("click", (e) => { if (e.target.closest("a")) close(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && links.classList.contains("is-open")) close(true);
+    });
+    // Close the phone menu when keyboard focus moves out of the navigation, so the open
+    // menu never covers the item that now has focus (WCAG 2.4.11).
+    if (nav) nav.addEventListener("focusout", (e) => {
+      if (links.classList.contains("is-open") && !nav.contains(e.relatedTarget)) close();
+    });
     window.addEventListener("resize", () => { if (window.innerWidth > 760) close(); });
   }
 
@@ -311,6 +363,7 @@
     };
 
     let questions = [], index = 0, score = 0, correct = 0, timeLeft = 0, timer = null, saved = false;
+    watchFieldErrors(els.form);
     let relaxed = false; // relaxed mode: no time limit and no speed bonus (WCAG 2.2.1 Timing Adjustable)
 
     function renderLeaderboard() {
@@ -413,6 +466,7 @@
     // "Play again" returns to the start screen so the player can switch relaxed mode on or off.
     $("#quiz-restart").addEventListener("click", () => {
       els.end.hidden = true; els.play.hidden = true; els.start.hidden = false;
+      clearFieldErrors(els.form);
       $("#quiz-start-btn").focus();
     });
 
@@ -420,7 +474,8 @@
       e.preventDefault();
       if (saved) { setStatus(els.status, "This score is already saved.", "error"); return; }
       const name = els.name.value.trim();
-      if (!name) { setStatus(els.status, "Please enter a name.", "error"); return; }
+      if (!name) { fieldError(els.status, els.name, "Please enter a name for the leaderboard."); return; }
+      clearFieldErrors(els.form);
       const entry = { name, score, correct, relaxed, date: Date.now() };
       const scores = store.get(LB_KEY, []);
       scores.push(entry);
@@ -1049,6 +1104,7 @@
   function initMemories() {
     const form = $("#memory-form");
     if (!form) return;
+    watchFieldErrors(form);
     const timeline = $("#memory-timeline");
     const filter = $("#mem-filter");
     const tourSel = $("#mem-tour");
@@ -1284,9 +1340,13 @@
       const city = $("#mem-city").value.trim();
       const story = $("#mem-story").value.trim();
       const file = photoInput.files[0];
-      if (!name || !city || !story) return setStatus(status, "Please fill in your name, city and story.", "error");
-      if (!Number.isInteger(year) || year < 1962 || year > thisYear) return setStatus(status, `The year must be between 1962 and ${thisYear}.`, "error");
-      if (file && validPhoto(file)) return setStatus(status, validPhoto(file), "error");
+      // Checked in the order the fields appear, so focus lands on the first one that needs fixing.
+      if (!name) return fieldError(status, $("#mem-name"), "Please enter your name.");
+      if (!Number.isInteger(year) || year < 1962 || year > thisYear) return fieldError(status, yearInput, `Please enter the year of your first show, between 1962 and ${thisYear}.`);
+      if (!city) return fieldError(status, $("#mem-city"), "Please enter the city or venue.");
+      if (!story) return fieldError(status, $("#mem-story"), "Please write a few words about the show.");
+      if (file && validPhoto(file)) return fieldError(status, photoInput, validPhoto(file));
+      clearFieldErrors(form);
 
       const id = uid();
       if (file) {
@@ -1525,6 +1585,7 @@
   function initGallery() {
     const form = $("#gallery-form");
     if (!form) return;
+    watchFieldErrors(form);
     const status = $("#gal-status");
     const approvedEl = $("#gallery-approved");
     const pendingEl = $("#gallery-pending");
@@ -1602,10 +1663,11 @@
       const name = $("#gal-name").value.trim();
       const caption = $("#gal-caption").value.trim();
       const file = fileInput.files[0]; // optional
-      if (!name) return setStatus(status, "Please enter your name.", "error");
-      if (!file && !caption) return setStatus(status, "Add an image or write a caption to post.", "error");
+      if (!name) return fieldError(status, $("#gal-name"), "Please enter your name.");
+      if (!file && !caption) return fieldError(status, $("#gal-caption"), "Please add an image or write a caption to post.");
       const problem = file ? galProblem(file) : "";
-      if (problem) return setStatus(status, problem, "error");
+      if (problem) return fieldError(status, fileInput, problem);
+      clearFieldErrors(form);
 
       galBusy = true;
       galSubmit.disabled = true;
@@ -1712,15 +1774,24 @@
     img.src = src;
     img.alt = alt || "";
     lightbox.classList.add("is-open");
+    // Make everything behind the lightbox inert: it can't be clicked, tabbed to or read by a
+    // screen reader until the lightbox closes, so the dialog really is the only thing on the page.
+    lbInerted = [...document.body.children].filter((el) => el !== lightbox && !el.inert && el.tagName !== "SCRIPT");
+    lbInerted.forEach((el) => { el.inert = true; });
     $("#lightbox-close").focus();
   }
+  let lbInerted = [];
 
   function initLightbox() {
     const lightbox = $("#lightbox");
     if (!lightbox) return;
+    // The lightbox sits at the end of <body> rather than inside <main>, so <main> can be made inert while it's open.
+    document.body.appendChild(lightbox);
     const close = () => {
       if (!lightbox.classList.contains("is-open")) return;
       lightbox.classList.remove("is-open");
+      lbInerted.forEach((el) => { el.inert = false; });
+      lbInerted = [];
       if (lbReturnFocus && lbReturnFocus.isConnected) lbReturnFocus.focus();
       lbReturnFocus = null;
     };
