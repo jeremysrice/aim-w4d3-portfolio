@@ -286,9 +286,10 @@
       if (e.key === "Escape" && links.classList.contains("is-open")) close(true);
     });
     // Close the phone menu when keyboard focus moves out of the navigation, so the open
-    // menu never covers the item that now has focus (WCAG 2.4.11).
+    // menu never covers the item that now has focus (WCAG 2.4.11). Only when focus lands on
+    // something else: a click on empty space (relatedTarget null) leaves the menu open.
     if (nav) nav.addEventListener("focusout", (e) => {
-      if (links.classList.contains("is-open") && !nav.contains(e.relatedTarget)) close();
+      if (links.classList.contains("is-open") && e.relatedTarget && !nav.contains(e.relatedTarget)) close();
     });
     window.addEventListener("resize", () => { if (window.innerWidth > 760) close(); });
   }
@@ -1641,6 +1642,8 @@
     fileInput.addEventListener("change", async () => {
       const file = fileInput.files[0];
       if (!file) return setStatus(status, "");
+      // An image satisfies "add an image or write a caption", so clear that error from the caption.
+      clearFieldError($("#gal-caption"));
       const problem = galProblem(file);
       if (problem) { fileInput.value = ""; return setStatus(status, problem, "error"); }
       setStatus(status, "Checking your image…", "loading");
