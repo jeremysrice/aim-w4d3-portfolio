@@ -147,7 +147,7 @@
     main.prepend(box);
   }
 
-  // A small spinning ring (CSS in "Loading spinner"). Hidden from screen readers:
+  // A small spinning tongue logo (CSS in "Loading spinner"). Hidden from screen readers:
   // the text next to it ("Loading…", "Checking…") is what gets announced.
   const SPINNER = '<span class="spinner" aria-hidden="true"></span>';
 
@@ -937,7 +937,11 @@
       const src = `https://www.youtube-nocookie.com/embed/${song.yt}?start=${song.start}&rel=0&modestbranding=1`;
       const watch = `https://www.youtube.com/watch?v=${song.yt}&t=${song.start}s`;
       const link = `<a href="${watch}" target="_blank" rel="noopener">${navigator.onLine === false ? "Watch" : "Player not loading? Watch"} “${escapeHTML(song.title)}” on YouTube${NEW_TAB}</a>`;
-      els.player.innerHTML = navigator.onLine === false
+      // YouTube refuses to play embeds on pages opened straight from disk (file://): there's no
+      // referring site, so the player shows "Video unavailable" / "Error 153". Say why instead.
+      els.player.innerHTML = location.protocol === "file:"
+        ? `<p class="notice"><span class="notice-text"><strong class="notice-title">Can't play <span>from a local file</span></strong> YouTube only plays embedded videos on pages served over http(s), and this page was opened straight from your disk. Run a local server in the site folder (for example <code>python -m http.server 8000</code>) and open <code>http://localhost:8000/albums.html</code>, or: ${link}</span></p>`
+        : navigator.onLine === false
         ? `<p class="notice"><span class="notice-text"><strong class="notice-title">Can't play <span>right now</span></strong> You seem to be offline, so the song can't play here. Once you're connected: ${link}</span></p>`
         : `<div class="player-frame">
             <div class="player-loading" aria-hidden="true">${SPINNER}Loading the player…</div>
